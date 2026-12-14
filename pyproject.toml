@@ -1,0 +1,31 @@
+[project]
+name = "syllabus-pull"
+version = "0.1.0"
+description = "A tool to make it easier for pulling syllabi from courses for students."
+readme = "README.md"
+authors = [
+    { name = "Greg", email = "github@siekmang.com" }
+]
+requires-python = ">=3.9"
+dependencies = [
+    "playwright>=1.60.0",
+    "python-dotenv>=1.2.1",
+    "questionary>=2.1.1",
+    "requests>=2.32.5",
+]
+
+[project.scripts]
+syllabus-pull = "syllabus_pull:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
