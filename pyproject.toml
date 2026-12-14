@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "A tool to make it easier for pulling syllabi from courses for students."
 readme = "README.md"
 authors = [
-    { name = "Greg", email = "github@siekmang.com" }
+    { name = "Greg", email = "gsiekman@unity.edu" }
 ]
 requires-python = ">=3.9"
 dependencies = [
