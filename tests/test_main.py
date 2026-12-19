@@ -1,6 +1,7 @@
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -288,6 +289,59 @@ def test_pdf_failure_is_reported_and_partial_file_removed(api, browser_ctx, froz
     assert "Saved 0 syllabus PDF(s)" in out
     assert "1: could not print to PDF: boom" in out
     assert "2: could not print to PDF: boom" in out
+
+
+def test_failed_reprint_preserves_existing_pdf(api, browser_ctx, monkeypatch, capsys):
+    api.routes["/courses/5"] = SYLLABUS
+    previous = Path("syllabi/Biology 101 (5).pdf")
+    previous.parent.mkdir()
+    previous.write_bytes(b"%PDF previous")
+
+    def interrupted(context, course_id, path):
+        path.write_bytes(b"partial")
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(main, "print_syllabus_pdf", interrupted)
+    main.pull_syllabi([5])
+
+    assert previous.read_bytes() == b"%PDF previous"
+    assert list(previous.parent.iterdir()) == [previous]
+    assert "Saved 0 syllabus PDF(s)" in capsys.readouterr().out
+
+
+def test_login_redirect_is_not_saved_as_syllabus(api, browser_ctx, capsys):
+    api.routes["/courses/5"] = SYLLABUS
+    browser_ctx.logged_in = False
+    main.pull_syllabi([5])
+
+    assert browser_ctx.pages[0].closed
+    assert not browser_ctx.pages[0].pdf_calls
+    assert not list(Path("syllabi").iterdir())
+    assert "5: could not print to PDF" in capsys.readouterr().out
+
+
+def test_error_page_is_not_saved_as_syllabus(tmp_path, monkeypatch):
+    context = FakeContext()
+    page = context.new_page()
+    monkeypatch.setattr(context, "new_page", lambda: page)
+    response = SimpleNamespace(ok=False, status=403)
+    monkeypatch.setattr(page, "goto", lambda *a, **kw: response)
+    with pytest.raises(RuntimeError, match="Canvas returned HTTP 403"):
+        main.print_syllabus_pdf(context, 5, tmp_path / "out.pdf")
+    assert page.closed
+    assert not page.pdf_calls
+
+
+def test_successful_reprint_replaces_existing_pdf(api, browser_ctx):
+    api.routes["/courses/5"] = SYLLABUS
+    previous = Path("syllabi/Biology 101 (5).pdf")
+    previous.parent.mkdir()
+    previous.write_bytes(b"%PDF previous")
+
+    main.pull_syllabi([5])
+
+    assert previous.read_bytes().startswith(b"%PDF fake")
+    assert list(previous.parent.iterdir()) == [previous]
 
 
 def test_no_zip_when_only_one_of_several_prints(api, browser_ctx, frozen_now):

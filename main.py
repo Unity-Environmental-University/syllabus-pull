@@ -4,6 +4,7 @@ import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
 import questionary
@@ -109,13 +110,20 @@ def get_authenticated_context(p, test_course_id, headers):
 
 def print_syllabus_pdf(context, course_id, path: Path):
     page = context.new_page()
-    page.goto(syllabus_url(course_id), wait_until="load")
     try:
-        page.wait_for_load_state("networkidle", timeout=10000)
-    except PlaywrightTimeout:
-        pass
-    page.pdf(path=path, print_background=True)
-    page.close()
+        target = syllabus_url(course_id)
+        response = page.goto(target, wait_until="load")
+        if response is not None and not response.ok:
+            raise RuntimeError(f"Canvas returned HTTP {response.status}")
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except PlaywrightTimeout:
+            pass
+        if urlparse(page.url).path.rstrip("/") != urlparse(target).path:
+            raise RuntimeError("Canvas redirected away from the syllabus")
+        page.pdf(path=path, print_background=True)
+    finally:
+        page.close()
 
 
 def pull_syllabi(courses: list):
@@ -157,10 +165,13 @@ def pull_syllabi(courses: list):
             safe_name = re.sub(r"[^\w\- ]+", "", name).strip()
             path = out_dir / f"{safe_name} ({course_id}).pdf"
             try:
-                print_syllabus_pdf(context, course_id, path)
+                # Never overwrite an earlier export with a partial print.
+                with TemporaryDirectory(dir=out_dir) as staging:
+                    pending = Path(staging) / "syllabus.pdf"
+                    print_syllabus_pdf(context, course_id, pending)
+                    pending.replace(path)
                 saved.append(path)
             except Exception as e:
-                path.unlink(missing_ok=True)
                 failed.append((course_id, f"could not print to PDF: {e}"))
         browser.close()
 
